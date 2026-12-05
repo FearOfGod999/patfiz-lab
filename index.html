@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1014">
+  <meta name="description" content="Тренажёр по патофизиологии. Тесты, клинические задачи и карточки по иммунодефицитам и опухолевому росту.">
+  <title>Патфиз Лаб — тренажёр по патофизиологии</title>
+  <link rel="icon" href="assets/lab.svg" type="image/svg+xml">
+  <link rel="preload" as="image" href="assets/cell.webp">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="bank.js"></script>
+  <script defer src="cards.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#content">К содержанию</a>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="#tests" aria-label="Патфиз Лаб, к тестам">
+        <img src="assets/lab.svg" width="37" height="37" alt="">
+        <span>Патфиз<span class="brand-light"> Лаб</span></span>
+      </a>
+      <nav class="tabs" aria-label="Разделы тренажёра">
+        <a href="#tests" data-tab="tests">Тесты</a>
+        <a href="#cases" data-tab="cases">Задачи</a>
+        <a href="#cards" data-tab="cards">Карточки</a>
+      </nav>
+      <span class="module"><i></i> Модуль 3</span>
+    </div>
+  </header>
+  <main class="shell main" id="content" tabindex="-1"><noscript>Для тренажёра нужен JavaScript. Включите его и обновите страницу.</noscript></main>
+  <footer class="shell footer"><span>Патфиз Лаб</span><span>Иммунодефициты и опухолевый рост</span></footer>
+  <dialog id="modal" aria-labelledby="modal-title"></dialog>
+  <div id="announcement" class="sr-only" role="status" aria-live="polite"></div>
+</body>
+</html>

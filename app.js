@@ -1,0 +1,413 @@
+'use strict';
+
+const main = document.querySelector('#content');
+const modal = document.querySelector('#modal');
+const letters = 'АБВГДЕ';
+const passMark = 70;
+const questions = new Map(bank.questions.map(question => [question.id, question]));
+const cases = new Map(bank.cases.map(item => [item.id, item]));
+const sessionSizes = [15, 30, questions.size];
+const storageKey = 'patfiz-lab-v1';
+let cache;
+try { cache = JSON.parse(localStorage.getItem(storageKey)); } catch { cache = null; }
+const state = {
+  settings: { size: 15, shuffleQuestions: true, shuffleAnswers: true, ...cache?.settings },
+  attempt: cache?.attempt ?? null,
+  best: cache?.best ?? null,
+  learned: new Set(cache?.learned ?? []),
+  review: 'mistakes',
+  caseFilter: 'all',
+  search: '',
+  deck: [],
+  revealed: false,
+};
+
+const iconPaths = {
+  tests: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 9h6m-6 4h6m-6 4h3"/>',
+  cases: '<path d="M3 8a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 14h6m-3-3v6"/>',
+  cards: '<rect x="6" y="8" width="14" height="12" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h11m-7 9h6m-6 3h4"/>',
+  right: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
+  left: '<path d="M20 12H5m6 6-6-6 6-6"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  shuffle: '<path d="M3 7h3c4 0 6 10 10 10h4m-3-3 3 3-3 3M3 17h3c1.2 0 2.2-.9 3.2-2.2m4.6-5.6C14.8 7.9 15.8 7 17 7h3m-3-3 3 3-3 3"/>',
+  sliders: '<path d="M4 7h4m4 0h8M4 17h8m4 0h4"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/>',
+  search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/>',
+  check: '<path d="m5 12 4 4L19 6"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  repeat: '<path d="M20 10a8 8 0 1 0-1.6 7.7M20 4v6h-6"/>',
+  eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>',
+};
+function icon(name) {
+  return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconPaths[name]}</svg>`;
+}
+function escapeHTML(value) {
+  return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+}
+function save() {
+  const { settings, attempt, best, learned } = state;
+  try { localStorage.setItem(storageKey, JSON.stringify({ settings, attempt, best, learned: [...learned] })); } catch { /* The current session remains usable. */ }
+}
+function shuffled(items) {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
+function plural(count, forms) {
+  if (count % 100 >= 11 && count % 100 <= 14) return forms[2];
+  if (count % 10 === 1) return forms[0];
+  if (count % 10 >= 2 && count % 10 <= 4) return forms[1];
+  return forms[2];
+}
+const questionNoun = count => plural(count, ['вопрос', 'вопроса', 'вопросов']);
+const taskNoun = count => plural(count, ['задача', 'задачи', 'задач']);
+const cardNoun = count => plural(count, ['карточка', 'карточки', 'карточек']);
+function position(current, total) {
+  return `${String(current).padStart(2, '0')} <span>/</span> ${String(total).padStart(2, '0')}`;
+}
+function route() {
+  const match = /^#(tests|cases|cards)(?:\/(\d+))?$/.exec(location.hash);
+  return { tab: match?.[1] ?? 'tests', id: Number(match?.[2]) || null };
+}
+function announce(text) { document.querySelector('#announcement').textContent = text; }
+function setView(html, { focus = false, animate = true } = {}) {
+  main.innerHTML = `<div class="screen${animate ? ' enter' : ''}">${html}</div>`;
+  if (focus) main.querySelector('[data-focus]')?.focus({ preventScroll: true });
+}
+function goTop() { window.scrollTo({ top: 0, behavior: 'instant' }); }
+function updateView(focus = false) {
+  const { tab, id } = route();
+  document.querySelectorAll('[data-tab]').forEach(link => {
+    if (link.dataset.tab === tab) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
+  if (tab === 'cases') return id && cases.has(id) ? renderCase(cases.get(id), focus) : renderCases(focus);
+  if (tab === 'cards') {
+    resetDeck(id);
+    return renderCard(focus);
+  }
+  if (state.attempt?.done) return renderResult(focus);
+  if (state.attempt) return renderQuiz(focus);
+  return renderHome(focus);
+}
+function toggle(name, title, caption) {
+  return `<label class="switch-row"><span><strong>${title}</strong><small>${caption}</small></span>
+    <input type="checkbox" name="${name}" role="switch" ${state.settings[name] ? 'checked' : ''}><span class="switch" aria-hidden="true"></span></label>`;
+}
+function renderHome(focus = false) {
+  setView(`
+    <section class="hero" aria-labelledby="page-title">
+      <div class="hero-image" aria-hidden="true"></div><div class="hero-frame" aria-hidden="true"></div>
+      <div class="hero-content">
+        <p class="hero-topic">Иммунодефициты и опухолевый рост</p>
+        <h1 id="page-title" data-focus tabindex="-1">Патофизиология<br><span>на практике</span></h1>
+        <p class="hero-text">Проверьте себя на тестах, разберите клинические задачи и повторите механизмы перед модулем.</p>
+        <div class="hero-meta" aria-label="Содержание и проходной балл">
+          <span><b>${questions.size}</b> вопросов</span><span><b>${cases.size}</b> задач</span><span><b>${passMark}/100</b> порог</span>
+        </div>
+      </div>
+    </section>
+    <div class="home-grid">
+      <section class="panel setup" aria-labelledby="setup-title">
+        <div class="panel-title"><span class="tile">${icon('sliders')}</span><div><h2 id="setup-title">Настройте тест</h2><p>Выберите объём и порядок вопросов.</p></div></div>
+        <form id="settings">
+          <fieldset class="size-set"><legend>Количество вопросов</legend><div class="segment">
+            ${sessionSizes.map(size => `<label><input type="radio" name="size" value="${size}" ${state.settings.size === size ? 'checked' : ''}><span>${size === questions.size ? `Весь банк <b>${size}</b>` : size}</span></label>`).join('')}
+          </div></fieldset>
+          <div class="switches">${toggle('shuffleQuestions', 'Перемешать вопросы', 'Случайная выборка из всего банка')}${toggle('shuffleAnswers', 'Перемешать ответы', 'Новый порядок вариантов в каждом вопросе')}</div>
+          <div class="setup-footer"><button type="submit" class="button primary">Начать тест ${icon('right')}</button>${state.best == null ? '' : `<span class="muted best">Лучший балл <strong>${state.best}/100</strong></span>`}</div>
+        </form>
+      </section>
+      <aside class="study-links" aria-labelledby="study-title">
+        <h2 id="study-title">Разобрать и запомнить</h2>
+        <a class="study-link" href="#cases"><span class="tile violet">${icon('cases')}</span><span><strong>Ситуационные задачи</strong><small>${cases.size} задач с решениями</small></span>${icon('chevron')}</a>
+        <a class="study-link" href="#cards"><span class="tile amber">${icon('cards')}</span><span><strong>Карточки механизмов</strong><small>${state.learned.size ? `Запомнили ${state.learned.size} из ${flashcards.length}` : `${flashcards.length} ${cardNoun(flashcards.length)} для повторения`}</small></span>${icon('chevron')}</a>
+      </aside>
+    </div>`, { focus });
+}
+function startAttempt(ids = null) {
+  const { size, shuffleQuestions, shuffleAnswers } = state.settings;
+  const pool = ids ?? [...questions.keys()];
+  const order = shuffleQuestions ? shuffled(pool) : pool;
+  const selected = order.slice(0, ids ? pool.length : size);
+  state.attempt = {
+    entries: selected.map(id => {
+      const keys = questions.get(id).options.map(option => option.key);
+      return { id, options: shuffleAnswers ? shuffled(keys) : keys, answer: null };
+    }),
+    index: 0,
+    retry: ids !== null,
+    done: false,
+  };
+  save();
+  renderQuiz(true);
+  goTop();
+}
+function renderQuiz(focus = false) {
+  const { entries, index } = state.attempt;
+  const entry = entries[index];
+  const question = questions.get(entry.id);
+  const answered = entries.filter(item => item.answer !== null).length;
+  const last = index === entries.length - 1;
+  setView(`
+    <div class="quiz-top"><button class="text-button" data-action="ask-reset">${icon('left')} Настройки теста</button><button class="button quiet" data-action="ask-finish">Завершить тест</button></div>
+    <div class="exam-grid">
+      <section class="panel exam-panel" aria-labelledby="question-title">
+        <div class="exam-meta"><span class="muted">Вопрос</span><b class="counter">${position(index + 1, entries.length)}</b></div>
+        <h1 id="question-title" class="question-title" data-focus tabindex="-1">${escapeHTML(question.prompt)}</h1>
+        <div class="answer-list" aria-label="Варианты ответа">
+          ${entry.options.map((key, i) => `<button class="answer" data-answer="${key}" aria-pressed="${key === entry.answer}"><span class="answer-letter" aria-hidden="true">${letters[i]}</span><span>${escapeHTML(question.options.find(option => option.key === key).text)}</span><span class="answer-mark">${icon('check')}</span></button>`).join('')}
+        </div>
+        <div class="exam-controls"><button class="button quiet" data-action="previous" ${index === 0 ? 'disabled' : ''}>${icon('left')} Назад</button>
+          <button class="button primary" data-action="${last ? 'ask-finish' : 'next'}">${last ? 'К результатам' : 'Дальше'} ${icon('right')}</button></div>
+      </section>
+      <aside class="panel progress-panel" aria-label="Прогресс теста">
+        <div class="progress-head"><strong>Прогресс</strong><span id="answered-count">${answered} / ${entries.length}</span></div>
+        <progress id="quiz-progress" value="${answered}" max="${entries.length}" aria-label="Дано ответов"></progress>
+        <details class="question-jump"><summary>Все вопросы ${icon('down')}</summary>
+          <div class="question-grid">${entries.map((item, i) => `<button aria-label="Вопрос ${i + 1}${item.answer ? ', есть ответ' : ''}" ${i === index ? 'aria-current="step"' : ''} class="${item.answer ? 'answered' : ''}" data-question="${i}">${i + 1}</button>`).join('')}</div>
+        </details>
+      </aside>
+    </div>`, { focus });
+}
+function selectAnswer(key) {
+  const { entries, index } = state.attempt;
+  const entry = entries[index];
+  entry.answer = entry.answer === key ? null : key;
+  main.querySelectorAll('[data-answer]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.answer === entry.answer)));
+  const answered = entries.filter(item => item.answer !== null).length;
+  document.querySelector('#answered-count').textContent = `${answered} / ${entries.length}`;
+  document.querySelector('#quiz-progress').value = answered;
+  const questionButton = main.querySelector(`[data-question="${index}"]`);
+  questionButton.classList.toggle('answered', entry.answer !== null);
+  questionButton.setAttribute('aria-label', `Вопрос ${index + 1}${entry.answer ? ', есть ответ' : ''}`);
+  save();
+}
+function moveQuestion(index) {
+  const attempt = state.attempt;
+  if (index < 0 || index >= attempt.entries.length || index === attempt.index) return;
+  const expanded = main.querySelector('.question-jump').open;
+  attempt.index = index;
+  save();
+  renderQuiz(true);
+  main.querySelector('.question-jump').open = expanded;
+  goTop();
+}
+function evaluation() {
+  const entries = state.attempt.entries;
+  const correct = entries.filter(({ id, answer }) => questions.get(id).key === answer).length;
+  const total = entries.length;
+  const score = Math.floor((correct * 100) / total);
+  return { correct, total, score, passed: correct * 100 >= passMark * total };
+}
+function finishAttempt() {
+  if (modal.open) modal.close();
+  const result = evaluation();
+  state.attempt.done = true;
+  if (!state.attempt.retry) state.best = Math.max(state.best ?? 0, result.score);
+  state.review = 'mistakes';
+  save();
+  renderResult(true);
+  goTop();
+  if (!result.passed) showFailure(result.score);
+}
+function renderResult(focus = false) {
+  const { correct, total, score, passed } = evaluation();
+  const minimum = Math.ceil(total * passMark / 100);
+  setView(`
+    <section class="panel result ${passed ? 'passed' : 'failed'}" aria-labelledby="result-title">
+      <div class="result-copy"><div class="result-status">${icon(passed ? 'check' : 'close')} ${passed ? 'Порог достигнут' : 'Ниже проходного'}</div>
+        <h1 id="result-title" data-focus tabindex="-1">${passed ? 'Тест сдан' : 'Тест не сдан'}</h1>
+        <p>${correct} из ${total} ответов верны. Для зачёта нужно не менее ${minimum}.</p>
+        <div class="result-actions">${total > correct ? `<button class="button primary" data-action="retry-mistakes">${icon('repeat')} Повторить ошибки</button>` : ''}<button class="button quiet" data-action="reset">Новый тест ${icon('right')}</button></div>
+      </div><div class="result-number" aria-label="${score} баллов из 100"><b>${score}</b><span>/ 100</span></div>
+    </section>
+    <section class="result-review" aria-labelledby="review-title">
+      <div class="review-header"><h2 id="review-title">Разбор ответов</h2><div class="filters" aria-label="Показывать ответы">${['mistakes', 'all'].map(value => `<button class="chip" data-review="${value}" aria-pressed="${state.review === value}">${value === 'all' ? 'Все' : 'Ошибки'}</button>`).join('')}</div></div>
+      <div id="review-list"></div>
+    </section>`, { focus });
+  refreshReview();
+}
+function refreshReview() {
+  const rows = state.attempt.entries.map((entry, i) => {
+    const question = questions.get(entry.id);
+    const correct = question.key === entry.answer;
+    if (state.review === 'mistakes' && correct) return '';
+    const answer = question.options.find(option => option.key === entry.answer)?.text;
+    const key = question.options.find(option => option.key === question.key).text;
+    return `<details class="review-item"><summary><span class="review-mark ${correct ? 'correct' : 'wrong'}">${icon(correct ? 'check' : 'close')}<span class="sr-only">${correct ? 'Верно' : 'Ошибка'}</span></span><span><b>${i + 1}.</b> ${escapeHTML(question.prompt)}</span>${icon('down')}</summary>
+      <div class="review-detail"><p><strong>Ваш ответ</strong> ${answer ? escapeHTML(answer) : 'Нет ответа'}</p><p><strong>По ключу</strong> ${escapeHTML(key)}</p>${question.note ? `<p class="muted">${escapeHTML(question.note)}</p>` : ''}</div></details>`;
+  }).join('');
+  document.querySelector('#review-list').innerHTML = rows || '<p class="empty">Все ответы верны.</p>';
+}
+
+const kinds = { all: 'Все темы', tumor: 'Опухолевый рост', immune: 'Иммунодефициты' };
+function renderCases(focus = false) {
+  setView(`<section class="section-intro"><h1 data-focus tabindex="-1">Ситуационные задачи</h1><p>${cases.size} клинических задач из 15 билетов. Сначала сформулируйте ответ, затем откройте решение.</p></section>
+    <div class="library-tools"><div class="filters" aria-label="Тема задачи">${Object.entries(kinds).map(([id, label]) => `<button class="chip" data-filter="${id}" aria-pressed="${state.caseFilter === id}">${label}</button>`).join('')}</div>
+    <label class="search">${icon('search')}<span class="sr-only">Поиск по задачам</span><input id="case-search" type="search" placeholder="Поиск по задачам" value="${escapeHTML(state.search)}"></label></div>
+    <div id="library-count" class="library-count" role="status"></div><div id="case-list" class="case-list"></div>`, { focus });
+  refreshCases();
+}
+function refreshCases() {
+  const query = state.search.toLocaleLowerCase('ru').trim();
+  const items = bank.cases.filter(item => (state.caseFilter === 'all' || item.kind === state.caseFilter)
+    && `${item.title} ${item.condition.join(' ')} билет ${item.ticket}`.toLocaleLowerCase('ru').includes(query));
+  document.querySelector('#library-count').textContent = `${items.length} ${taskNoun(items.length)}`;
+  document.querySelector('#case-list').innerHTML = items.map(item => `<a class="case-row" href="#cases/${item.id}">
+      <span class="tile ${item.kind === 'tumor' ? 'violet' : ''}">${icon(item.kind === 'tumor' ? 'cases' : 'tests')}</span>
+      <span class="case-name"><strong>${escapeHTML(item.title)}</strong><small>${kinds[item.kind]}</small></span>
+      <span class="ticket">Билет ${String(item.ticket).padStart(2, '0')}</span>${icon('chevron')}</a>`).join('') || '<p class="empty">Ничего не найдено. Попробуйте другой запрос или выберите все темы.</p>';
+}
+function renderCase(item, focus = false) {
+  const [cardId] = flashcards.find(([id]) => cases.get(id).title === item.title);
+  setView(`<article class="case-detail">
+    <a class="text-button back" href="#cases">${icon('left')} Все задачи</a>
+    <header class="section-intro"><div class="case-meta"><span class="ticket">Билет ${String(item.ticket).padStart(2, '0')}</span><span>${kinds[item.kind]}</span></div><h1 data-focus tabindex="-1">${escapeHTML(item.title)}</h1></header>
+    <div class="panel case-story"><h2>Условие</h2>${item.condition.map(p => `<p>${escapeHTML(p)}</p>`).join('')}
+      <h2>Вопросы к задаче</h2><ol>${item.prompts.map(p => `<li>${escapeHTML(p)}</li>`).join('')}</ol>
+    </div>
+    <details class="panel solution"><summary>${icon('eye')}<span class="closed-label">Открыть решение</span><span class="open-label">Скрыть решение</span>${icon('down')}</summary><div class="solution-copy">${item.solution.map(p => `<p>${escapeHTML(p)}</p>`).join('')}</div></details>
+    <a class="button quiet next-card-link" href="#cards/${cardId}">${icon('cards')} К карточке механизма ${icon('right')}</a>
+    </article>`, { focus });
+}
+function resetDeck(selectedId = null) {
+  state.deck = flashcards.map(([id]) => id).filter(id => !state.learned.has(id));
+  if (selectedId && flashcards.some(([id]) => id === selectedId)) {
+    state.deck = [selectedId, ...state.deck.filter(id => id !== selectedId)];
+  }
+  state.revealed = false;
+}
+function renderCard(focus = false, animate = true) {
+  const current = state.deck[0];
+  const card = flashcards.find(([id]) => id === current);
+  const learned = state.learned.size;
+  setView(`<div class="card-layout"><section class="section-intro card-intro"><h1 data-focus tabindex="-1">Карточки механизмов</h1><p>Вспомните цепочку причин и следствий, откройте ответ и отметьте, что получилось.</p></section>
+    <div class="deck-progress"><span>Запомнили <strong>${learned} из ${flashcards.length}</strong></span><progress aria-label="Запомнили карточек" value="${learned}" max="${flashcards.length}"></progress></div>
+    ${card ? `<section class="panel flashcard" aria-labelledby="card-question"><div class="flashcard-top"><span class="tile amber">${icon('cards')}</span><span>${kinds[cases.get(current).kind]}</span></div>
+      <h2 id="card-question" tabindex="-1">${escapeHTML(card[1])}</h2>
+      ${state.revealed ? `<div class="card-reveal" id="card-answer" tabindex="-1"><ol class="mechanism">${card[2].map(step => `<li>${escapeHTML(step)}</li>`).join('')}</ol>
+      <div class="flashcard-actions"><button class="button quiet" data-action="again">${icon('repeat')} Ещё раз</button><button class="button primary" data-action="learned">${icon('check')} Запомнил</button></div><a class="text-button card-case-link" href="#cases/${current}">Разбор задачи ${icon('right')}</a></div>`
+        : `<div class="flashcard-actions"><button class="button primary" data-action="reveal">${icon('eye')} Показать механизм</button>${state.deck.length > 1 ? `<button class="text-button" data-action="skip">Следующая ${icon('right')}</button>` : ''}</div>`}
+    </section>` : `<section class="panel flashcard deck-done"><span class="tile">${icon('check')}</span><h2>Все карточки пройдены</h2><p>Можно повторить весь набор ещё раз.</p><button class="button primary" data-action="reset-deck">${icon('repeat')} Повторить все</button></section>`}</div>`, { focus, animate });
+}
+function rateCard(action) {
+  const current = state.deck.shift();
+  if (action === 'learned') state.learned.add(current);
+  else {
+    if (action === 'again') state.learned.delete(current);
+    if (!state.learned.has(current)) state.deck.push(current);
+  }
+  state.revealed = false;
+  if (route().id) history.replaceState(null, '', '#cards');
+  save();
+  renderCard();
+  main.querySelector('#card-question, [data-action="reset-deck"]')?.focus({ preventScroll: true });
+}
+
+function showDialog(content, kind = '') {
+  modal.className = kind;
+  modal.innerHTML = content;
+  modal.showModal();
+}
+function confirmAction(title, body, text, action) {
+  showDialog(`<h2 id="modal-title">${title}</h2><p>${body}</p><div class="modal-actions"><button class="button quiet" data-action="close-modal" autofocus>Отмена</button><button class="button primary" data-action="${action}">${text}</button></div>`);
+}
+function showFailure(score) {
+  const skull = '<svg class="skull" viewBox="0 0 96 96" fill="none" aria-hidden="true"><path d="M48 9c-21 0-35 15-35 34 0 15 7 23 19 29v12h32V72c12-6 19-14 19-29C83 24 69 9 48 9Z" fill="#260b11" stroke="currentColor" stroke-width="2.6"/><path d="M23 41c3-8 15-7 20-1 5 7-3 15-11 13-6-1-11-6-9-12Zm50 0c-3-8-15-7-20-1-5 7 3 15 11 13 6-1 11-6 9-12Z" fill="currentColor"/><path d="m48 52-5 11h10l-5-11Z" fill="currentColor"/><path d="M40 75v8m8-8v8m8-8v8M17 53l8 5m54-5-8 5M33 21l8 5-4 5m23-12-5 8 6 4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M24 13H13v11m59-11h11v11M24 84H13V73m59 11h11V73" stroke="currentColor" stroke-opacity=".35" stroke-width="1.5"/></svg>';
+  showDialog(`<div class="alarm-scan" aria-hidden="true"></div><div class="alarm-art">${skull}</div><div class="alarm-content"><p class="alarm-score">${score}/100 · Порог ${passMark}/100</p><h2 id="modal-title">Вы опозорили кафедру.</h2><p>Фарида Ибрагимовна в вас разочарована. Вас отправят на допсессию, а после — расстреляют вопросами.</p><button class="button alarm-button" data-action="close-modal" autofocus>Разобрать ошибки ${icon('right')}</button></div>`, 'alarm');
+}
+function resetAttempt() {
+  if (modal.open) modal.close();
+  state.attempt = null;
+  save();
+  renderHome(true);
+  goTop();
+}
+
+const actions = {
+  'ask-reset': () => confirmAction('Вернуться к настройкам?', 'Текущая попытка будет удалена.', 'К настройкам', 'reset'),
+  reset: resetAttempt,
+  'ask-finish': () => {
+    const remaining = state.attempt.entries.filter(entry => entry.answer === null).length;
+    if (!remaining) return finishAttempt();
+    confirmAction('Завершить тест?', `Без ответа ${remaining} ${questionNoun(remaining)}. Они будут засчитаны как ошибки.`, 'Завершить', 'finish');
+  },
+  finish: finishAttempt,
+  'close-modal': () => {
+    const alarm = modal.classList.contains('alarm');
+    modal.close();
+    if (alarm) document.querySelector('#review-title')?.scrollIntoView({ block: 'nearest' });
+  },
+  next: () => moveQuestion(state.attempt.index + 1),
+  previous: () => moveQuestion(state.attempt.index - 1),
+  'retry-mistakes': () => startAttempt(state.attempt.entries.filter(entry => entry.answer !== questions.get(entry.id).key).map(entry => entry.id)),
+  reveal: () => {
+    state.revealed = true;
+    renderCard(false, false);
+    document.querySelector('#card-answer').focus({ preventScroll: true });
+    announce('Механизм открыт');
+  },
+  learned: () => rateCard('learned'),
+  again: () => rateCard('again'),
+  skip: () => rateCard('skip'),
+  'reset-deck': () => {
+    state.learned.clear();
+    save();
+    resetDeck();
+    renderCard(true);
+  },
+};
+
+document.querySelectorAll('[data-tab]').forEach(link => link.insertAdjacentHTML('afterbegin', icon(link.dataset.tab)));
+document.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button || button.disabled) return;
+  const { action, filter, review, answer, question } = button.dataset;
+  if (action) actions[action]?.();
+  if (answer) selectAnswer(answer);
+  if (question !== undefined) moveQuestion(Number(question));
+  if (filter || review) {
+    const attribute = filter ? 'filter' : 'review';
+    main.querySelectorAll(`[data-${attribute}]`).forEach(control => control.setAttribute('aria-pressed', String(control === button)));
+    if (filter) {
+      state.caseFilter = filter;
+      refreshCases();
+    } else {
+      state.review = review;
+      refreshReview();
+    }
+  }
+});
+main.addEventListener('submit', event => {
+  if (event.target.id !== 'settings') return;
+  event.preventDefault();
+  startAttempt();
+});
+main.addEventListener('change', event => {
+  if (!event.target.closest('#settings')) return;
+  const { name, value, checked } = event.target;
+  state.settings[name] = name === 'size' ? Number(value) : checked;
+  save();
+});
+main.addEventListener('input', event => {
+  if (event.target.id !== 'case-search') return;
+  state.search = event.target.value;
+  refreshCases();
+});
+let routeHash = location.hash;
+window.addEventListener('hashchange', () => {
+  if (location.hash === '#content' || location.hash === routeHash) return;
+  routeHash = location.hash;
+  if (modal.open) modal.close();
+  updateView(true);
+  goTop();
+});
+document.querySelector('.skip-link').addEventListener('click', event => {
+  event.preventDefault();
+  main.focus();
+});
+updateView();
