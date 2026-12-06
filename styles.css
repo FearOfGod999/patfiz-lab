@@ -264,13 +264,30 @@ details[open] > summary .icon:last-child { transform: rotate(180deg); }
 .solution-copy p + p { margin-top: 9px; }
 .next-card-link { margin-top: 14px; }
 
-.card-layout { max-width: 800px; margin-inline: auto; }
 .card-intro h1 { max-width: none; }
+.card-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 342px); grid-template-areas: "practice directory"; align-items: start; gap: 20px; }
+.card-practice { grid-area: practice; min-width: 0; }
+.card-directory { grid-area: directory; min-width: 0; }
+.card-directory summary { display: grid; grid-template-columns: minmax(0,1fr) auto auto; align-items: center; gap: 9px; min-height: 53px; padding: 10px 15px; font-weight: 800; border-radius: 15px; }
+.card-directory summary:hover { background: #19262c; }
+.card-directory summary strong { color: var(--amber); font-size: 13px; font-variant-numeric: tabular-nums; }
+.card-directory summary > .icon { width: 16px; color: var(--muted); }
+.card-directory-list { max-height: min(58vh, 500px); overflow-y: auto; border-top: 1px solid var(--line); padding: 3px 8px 10px; scrollbar-gutter: stable; }
+.card-ticket { padding-top: 10px; }
+.card-ticket + .card-ticket { margin-top: 5px; border-top: 1px solid var(--line); }
+.card-ticket h2 { margin: 0 8px 5px; color: var(--muted); font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+.card-topic { display: flex; justify-content: space-between; align-items: center; gap: 6px; min-height: 44px; padding: 6px 8px; border-radius: 7px; color: #c5d3d5; font-size: 13px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; transition: background .2s, color .2s; }
+.card-topic:hover { background: #1b2b31; color: var(--ink); }
+.card-topic:focus-visible { outline-offset: -2px; }
+.card-topic[aria-current] { background: #332d25; color: var(--amber); }
+.card-topic-learned { color: var(--accent); }
+.card-topic-learned .icon { width: 16px; height: 16px; }
 .deck-progress { display: flex; align-items: center; gap: 14px; margin-bottom: 13px; color: var(--muted); font-size: 13px; }
 .deck-progress span { flex: 0 0 auto; }
 .deck-progress strong { margin-left: 4px; }
 .flashcard { padding: clamp(22px, 5vw, 38px); background: linear-gradient(125deg,#1d211f,#141e23 70%); border-color: #424c43; }
 .flashcard-top { display: flex; align-items: center; gap: 12px; color: var(--amber); font-size: 13px; font-weight: 750; margin-bottom: 17px; }
+.card-breadcrumb { color: var(--muted); white-space: nowrap; }
 .flashcard h2 { font-size: clamp(1.5rem, 3.62vw, 2.35rem); max-width: 26ch; line-height: 1.18; text-wrap: pretty; }
 .flashcard-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 23px; }
 .card-reveal { margin-top: 20px; border-top: 1px solid #465148; padding-top: 17px; animation: answerIn .43s var(--ease) both; }
@@ -312,6 +329,10 @@ details[open] > summary .icon:last-child { transform: rotate(180deg); }
 @keyframes alarmCopy { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes alarmSweep { from { opacity: .8; transform: translateY(0); } to { opacity: 0; transform: translateY(480%); } }
 
+@media (max-width: 860px) {
+  .card-workspace { grid-template-columns: minmax(0, 1fr); grid-template-areas: "directory" "practice"; gap: 14px; }
+  .card-directory-list { max-height: min(45vh, 380px); }
+}
 @media (max-width: 760px) {
   .shell { width: calc(100% - 36px); }
   .topbar-inner { height: auto; min-height: 67px; gap: 12px; }

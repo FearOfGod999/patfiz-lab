@@ -310,7 +310,6 @@ function refreshCases() {
       <span class="ticket">Билет ${String(item.ticket).padStart(2, '0')}</span>${icon('chevron')}</a>`).join('') || '<p class="empty">Ничего не найдено. Попробуйте другой запрос или выберите все темы.</p>';
 }
 function renderCase(item, focus = false) {
-  const [cardId] = flashcards.find(([id]) => cases.get(id).title === item.title);
   setView(`<article class="case-detail">
     <a class="text-button back" href="#cases">${icon('left')} Все задачи</a>
     <header class="section-intro"><div class="case-meta"><span class="ticket">Билет ${String(item.ticket).padStart(2, '0')}</span><span>${kinds[item.kind]}</span></div><h1 data-focus tabindex="-1">${escapeHTML(item.title)}</h1></header>
@@ -318,7 +317,7 @@ function renderCase(item, focus = false) {
       <h2>Вопросы к задаче</h2><ol>${item.prompts.map(p => `<li>${escapeHTML(p)}</li>`).join('')}</ol>
     </div>
     <details class="panel solution"><summary>${icon('eye')}<span class="closed-label">Открыть решение</span><span class="open-label">Скрыть решение</span>${icon('down')}</summary><div class="solution-copy">${item.solution.map(p => `<p>${escapeHTML(p)}</p>`).join('')}</div></details>
-    <a class="button quiet next-card-link" href="#cards/${cardId}">${icon('cards')} К карточке механизма ${icon('right')}</a>
+    <a class="button quiet next-card-link" href="#cards/${item.id}">${icon('cards')} К карточке механизма ${icon('right')}</a>
     </article>`, { focus });
 }
 function resetDeck(selectedId = null) {
@@ -328,18 +327,54 @@ function resetDeck(selectedId = null) {
   }
   state.revealed = false;
 }
+function renderCardDirectory(current, open) {
+  const tickets = new Map();
+  for (const [id] of flashcards) {
+    const item = cases.get(id);
+    if (!tickets.has(item.ticket)) tickets.set(item.ticket, []);
+    tickets.get(item.ticket).push(item);
+  }
+  return `<details class="panel card-directory" ${open ? 'open' : ''}>
+    <summary><span>Все карточки</span><strong>${flashcards.length}</strong>${icon('down')}</summary>
+    <nav class="card-directory-list" aria-label="Карточки по билетам">
+      ${[...tickets].map(([ticket, items]) => `<section class="card-ticket" aria-labelledby="card-ticket-${ticket}">
+        <h2 id="card-ticket-${ticket}">Билет ${String(ticket).padStart(2, '0')}</h2>
+        ${items.map(item => `<a class="card-topic" href="#cards/${item.id}" ${item.id === current ? 'aria-current="true"' : ''}>
+          <span>${escapeHTML(item.title)}</span>
+          ${state.learned.has(item.id) ? `<span class="card-topic-learned">${icon('check')}<span class="sr-only">Изучена</span></span>` : ''}
+        </a>`).join('')}
+      </section>`).join('')}
+    </nav>
+  </details>`;
+}
 function renderCard(focus = false, animate = true) {
   const current = state.deck[0];
   const card = flashcards.find(([id]) => id === current);
   const learned = state.learned.size;
-  setView(`<div class="card-layout"><section class="section-intro card-intro"><h1 data-focus tabindex="-1">Карточки механизмов</h1><p>Вспомните цепочку причин и следствий, откройте ответ и отметьте, что получилось.</p></section>
+  const directory = main.querySelector('.card-directory');
+  const open = directory?.open ?? matchMedia('(min-width: 861px)').matches;
+  const scroll = directory?.querySelector('.card-directory-list').scrollTop ?? 0;
+  const direct = Boolean(card && route().id);
+  setView(`<div class="card-layout"><section class="section-intro card-intro"><h1 ${direct ? '' : 'data-focus'} tabindex="-1">Карточки механизмов</h1><p>Вспомните цепочку причин и следствий, откройте ответ и отметьте, что получилось.</p></section>
+    <div class="card-workspace">${renderCardDirectory(current, open)}<div class="card-practice">
     <div class="deck-progress"><span>Запомнили <strong>${learned} из ${flashcards.length}</strong></span><progress aria-label="Запомнили карточек" value="${learned}" max="${flashcards.length}"></progress></div>
-    ${card ? `<section class="panel flashcard" aria-labelledby="card-question"><div class="flashcard-top"><span class="tile amber">${icon('cards')}</span><span>${kinds[cases.get(current).kind]}</span></div>
-      <h2 id="card-question" tabindex="-1">${escapeHTML(card[1])}</h2>
+    ${card ? `<section class="panel flashcard" aria-labelledby="card-question"><div class="flashcard-top"><span class="tile amber">${icon('cards')}</span><span>${kinds[cases.get(current).kind]} <span class="card-breadcrumb">· Билет ${String(cases.get(current).ticket).padStart(2, '0')}</span></span></div>
+      <h2 id="card-question" ${direct ? 'data-focus' : ''} tabindex="-1">${escapeHTML(card[1])}</h2>
       ${state.revealed ? `<div class="card-reveal" id="card-answer" tabindex="-1"><div class="card-reasoning"><h3>Как рассуждать</h3><p>${escapeHTML(cardReasoning[current])}</p></div><ol class="mechanism">${card[2].map(step => `<li>${escapeHTML(step)}</li>`).join('')}</ol>
       <div class="flashcard-actions"><button class="button quiet" data-action="again">${icon('repeat')} Ещё раз</button><button class="button primary" data-action="learned">${icon('check')} Запомнил</button></div><a class="text-button card-case-link" href="#cases/${current}">Разбор задачи ${icon('right')}</a></div>`
         : `<div class="flashcard-actions"><button class="button primary" data-action="reveal">${icon('eye')} Показать механизм</button>${state.deck.length > 1 ? `<button class="text-button" data-action="skip">Следующая ${icon('right')}</button>` : ''}</div>`}
-    </section>` : `<section class="panel flashcard deck-done"><span class="tile">${icon('check')}</span><h2>Все карточки пройдены</h2><p>Можно повторить весь набор ещё раз.</p><button class="button primary" data-action="reset-deck">${icon('repeat')} Повторить все</button></section>`}</div>`, { focus, animate });
+    </section>` : `<section class="panel flashcard deck-done"><span class="tile">${icon('check')}</span><h2>Все карточки пройдены</h2><p>Можно повторить весь набор ещё раз.</p><button class="button primary" data-action="reset-deck">${icon('repeat')} Повторить все</button></section>`}</div></div></div>`, { focus, animate });
+  if (open) {
+    const list = main.querySelector('.card-directory-list');
+    list.scrollTop = scroll;
+    const active = list.querySelector('[aria-current]');
+    if (active && (focus || directory?.querySelector('[aria-current]')?.hash !== active.hash)) {
+      const bounds = list.getBoundingClientRect();
+      const row = active.getBoundingClientRect();
+      if (row.top < bounds.top) list.scrollTop += row.top - bounds.top - 10;
+      if (row.bottom > bounds.bottom) list.scrollTop += row.bottom - bounds.bottom + 10;
+    }
+  }
 }
 function rateCard(action) {
   const current = state.deck.shift();
@@ -409,6 +444,16 @@ const actions = {
 
 document.querySelectorAll('[data-tab]').forEach(link => link.insertAdjacentHTML('afterbegin', icon(link.dataset.tab)));
 document.addEventListener('click', event => {
+  const cardLink = event.target.closest('.card-topic');
+  if (cardLink && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+    const compact = matchMedia('(max-width: 860px)').matches;
+    if (compact) cardLink.closest('.card-directory').open = false;
+    if (cardLink.hash === location.hash) {
+      const heading = main.querySelector('#card-question');
+      heading?.focus({ preventScroll: true });
+      if (compact) heading?.scrollIntoView({ block: 'nearest' });
+    }
+  }
   const button = event.target.closest('button');
   if (!button || button.disabled) return;
   const { action, filter, review, answer, question } = button.dataset;
