@@ -213,6 +213,7 @@ details[open] > summary .icon:last-child { transform: rotate(180deg); }
 .result-number b { font-size: clamp(3.2rem, 11vw, 7rem); line-height: .96; letter-spacing: -.04em; }
 .result-number span { font-size: clamp(.85rem, 2vw, 1.1rem); color: var(--muted); }
 .result-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 24px; }
+.result .result-note { margin-top: 8px; font-size: 13px; }
 .result-review { max-width: 900px; margin-inline: auto; }
 .review-filters { margin-bottom: 13px; }
 .review-filters b { margin-inline-start: 4px; font-variant-numeric: tabular-nums; }
@@ -328,7 +329,10 @@ details[open] > summary .icon:last-child { transform: rotate(180deg); }
 .alarm-content { animation: alarmCopy .58s .16s var(--ease) both; }
 .alarm-content h2 { color: #ff9aa7; font-size: clamp(1.7rem, 5vw, 2.26rem); }
 #modal.alarm p:not(.alarm-score) { color: #f3c7cf; margin: 11px auto 0; }
-.alarm-button { color: #260a12; background: #ffa0ac; margin-top: 21px; }
+.alarm-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; margin-top: 21px; }
+.alarm-actions .text-button { color: #f3c7cf; }
+.alarm-actions .text-button:hover { color: #fff0f2; }
+.alarm-button { color: #260a12; background: #ffa0ac; }
 .alarm-button:hover { background: #ffbac2; }
 .alarm-button:focus-visible { outline-color: #ffa0ac; }
 .alarm-scan { position: absolute; inset: 0; overflow: hidden; z-index: -1; pointer-events: none; }
@@ -391,6 +395,7 @@ details[open] > summary .icon:last-child { transform: rotate(180deg); }
   .answer-mark { width: 14px; }
   .answer-mark .icon { width: 14px; }
   .result { flex-direction: column-reverse; align-items: flex-start; gap: 15px; }
+  .result-copy, .result-actions .button { width: 100%; }
   .result p { font-size: 13px; }
   .case-row { grid-template-columns: auto minmax(0,1fr) auto; gap: 5px 9px; padding: 9px 10px; }
   .case-row .tile { grid-row: span 2; width: 36px; height: 36px; }

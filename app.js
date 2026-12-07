@@ -136,14 +136,20 @@ function startAttempt(ids = null) {
   const pool = ids ?? [...questions.keys()];
   const order = shuffleQuestions ? shuffled(pool) : pool;
   const selected = order.slice(0, ids ? pool.length : size);
+  const entries = selected.map(id => {
+    const keys = questions.get(id).options.map(option => option.key);
+    return { id, options: shuffleAnswers ? shuffled(keys) : keys };
+  });
+  const original = ids ? state.attempt.original ?? state.attempt.entries.map(({ id, options }) => ({ id, options })) : null;
+  beginAttempt(entries, { retry: ids !== null, original });
+}
+function beginAttempt(entries, { retry = false, original = null } = {}) {
   state.attempt = {
-    entries: selected.map(id => {
-      const keys = questions.get(id).options.map(option => option.key);
-      return { id, options: shuffleAnswers ? shuffled(keys) : keys, answer: null };
-    }),
+    entries: entries.map(({ id, options }) => ({ id, options, answer: null })),
     index: 0,
     revision: bankRevision,
-    retry: ids !== null,
+    retry,
+    original,
     done: false,
   };
   save();
@@ -266,12 +272,19 @@ function finishAttempt() {
 function renderResult(focus = false) {
   const { correct, total, score, passed } = evaluation();
   const minimum = Math.ceil(total * passMark / 100);
+  const hasMistakes = mistakeIds().length > 0;
   setView(`
     <section class="panel result ${passed ? 'passed' : 'failed'}" aria-labelledby="result-title">
       <div class="result-copy"><div class="result-status">${icon(passed ? 'check' : 'close')} ${passed ? 'Порог достигнут' : 'Ниже проходного'}</div>
         <h1 id="result-title" data-focus tabindex="-1">${passed ? 'Тест сдан' : 'Тест не сдан'}</h1>
         <p>${correct} из ${total} ответов верны. Для зачёта нужно не менее ${minimum}.</p>
-        <div class="result-actions"><a class="button primary" href="#tests/review">${icon('tests')} Посмотреть ответы</a>${total > correct ? `<button class="button quiet" data-action="retry-mistakes">${icon('repeat')} Повторить ошибки</button>` : ''}<button class="button quiet" data-action="reset">Новый тест ${icon('right')}</button></div>
+        <div class="result-actions">
+          <a class="button primary" href="#tests/review">${icon('tests')} Посмотреть ответы</a>
+          <button class="button quiet" data-action="retry-mistakes" ${hasMistakes ? '' : 'disabled aria-describedby="no-mistakes"'}>${icon('repeat')} Повторить ошибки</button>
+          <button class="button quiet" data-action="restart-attempt">Пройти тест заново ${icon('right')}</button>
+          <button class="text-button" data-action="reset">${icon('left')} На главную</button>
+        </div>
+        ${hasMistakes ? '' : '<p class="result-note" id="no-mistakes">Неверных ответов для повторения нет.</p>'}
       </div><div class="result-number" aria-label="${score} баллов из 100"><b>${score}</b><span>/ 100</span></div>
     </section>`, { focus });
 }
@@ -280,6 +293,9 @@ const reviewFilters = { all: 'Все', correct: 'Верные', wrong: 'Ошиб
 function answerStatus(entry) {
   if (entry.answer === null) return 'skipped';
   return questions.get(entry.id).key === entry.answer ? 'correct' : 'wrong';
+}
+function mistakeIds() {
+  return state.attempt.entries.filter(entry => answerStatus(entry) === 'wrong').map(entry => entry.id);
 }
 function renderExplanation(question) {
   const text = answerExplanations[question.id];
@@ -424,7 +440,7 @@ function confirmAction(title, body, text, action) {
 }
 function showFailure(score) {
   const skull = '<svg class="skull" viewBox="0 0 96 96" fill="none" aria-hidden="true"><path d="M48 9c-21 0-35 15-35 34 0 15 7 23 19 29v12h32V72c12-6 19-14 19-29C83 24 69 9 48 9Z" fill="#260b11" stroke="currentColor" stroke-width="2.6"/><path d="M23 41c3-8 15-7 20-1 5 7-3 15-11 13-6-1-11-6-9-12Zm50 0c-3-8-15-7-20-1-5 7 3 15 11 13 6-1 11-6 9-12Z" fill="currentColor"/><path d="m48 52-5 11h10l-5-11Z" fill="currentColor"/><path d="M40 75v8m8-8v8m8-8v8M17 53l8 5m54-5-8 5M33 21l8 5-4 5m23-12-5 8 6 4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M24 13H13v11m59-11h11v11M24 84H13V73m59 11h11V73" stroke="currentColor" stroke-opacity=".35" stroke-width="1.5"/></svg>';
-  showDialog(`<div class="alarm-scan" aria-hidden="true"></div><div class="alarm-art">${skull}</div><div class="alarm-content"><p class="alarm-score">${score}/100 · Порог ${passMark}/100</p><h2 id="modal-title">Вы опозорили кафедру.</h2><p>Фарида Ибрагимовна в вас разочарована. Вас отправят на допсессию, а после — расстреляют вопросами.</p><button class="button alarm-button" data-action="review-answers" autofocus>Посмотреть ответы ${icon('right')}</button></div>`, 'alarm');
+  showDialog(`<div class="alarm-scan" aria-hidden="true"></div><div class="alarm-art">${skull}</div><div class="alarm-content"><p class="alarm-score">${score}/100 · Порог ${passMark}/100</p><h2 id="modal-title">Вы опозорили кафедру.</h2><p>Фарида Ибрагимовна в вас разочарована. Вас отправят на допсессию, а после — расстреляют вопросами.</p><div class="alarm-actions"><button class="button alarm-button" data-action="close-modal" autofocus>К результату ${icon('right')}</button><button class="text-button" data-action="review-answers">Посмотреть ответы</button></div></div>`, 'alarm');
 }
 function resetAttempt() {
   if (modal.open) modal.close();
@@ -436,7 +452,7 @@ function resetAttempt() {
 function askFinish() {
   const remaining = state.attempt.entries.filter(entry => entry.answer === null).length;
   if (!remaining) return finishAttempt();
-  confirmAction('Завершить тест?', `Без ответа ${remaining} ${questionNoun(remaining)}. Они будут засчитаны как ошибки.`, 'Завершить', 'finish');
+  confirmAction('Завершить тест?', `Без ответа ${remaining} ${questionNoun(remaining)}. За них вы получите 0 баллов.`, 'Завершить', 'finish');
 }
 
 const actions = {
@@ -448,7 +464,15 @@ const actions = {
   'review-answers': () => { modal.close(); location.hash = '#tests/review'; },
   next: nextQuestion,
   previous: () => moveQuestion(state.attempt.index - 1),
-  'retry-mistakes': () => startAttempt(state.attempt.entries.filter(entry => answerStatus(entry) !== 'correct').map(entry => entry.id)),
+  'retry-mistakes': () => {
+    const ids = mistakeIds();
+    if (ids.length) startAttempt(ids);
+  },
+  'restart-attempt': () => {
+    const { entries, original, retry } = state.attempt;
+    if (original) beginAttempt(original);
+    else beginAttempt(entries, { retry });
+  },
   reveal: () => {
     state.revealed = true;
     renderCard(false, false);
