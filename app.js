@@ -4,6 +4,7 @@ const main = document.querySelector('#content');
 const modal = document.querySelector('#modal');
 const letters = 'АБВГДЕ';
 const passMark = 70;
+const bankRevision = 2;
 const questions = new Map(bank.questions.map(question => [question.id, question]));
 const cases = new Map(bank.cases.map(item => [item.id, item]));
 const sessionSizes = [15, 30, questions.size];
@@ -141,6 +142,7 @@ function startAttempt(ids = null) {
       return { id, options: shuffleAnswers ? shuffled(keys) : keys, answer: null };
     }),
     index: 0,
+    revision: bankRevision,
     retry: ids !== null,
     done: false,
   };
@@ -154,6 +156,9 @@ function renderQuiz(focus = false) {
   const question = questions.get(entry.id);
   const answered = entries.filter(item => item.answer !== null).length;
   const last = index === entries.length - 1;
+  const navigator = main.querySelector('.question-jump');
+  const expanded = navigator?.open;
+  const scroll = navigator?.querySelector('.question-grid').scrollTop ?? 0;
   setView(`
     <div class="quiz-top"><button class="text-button" data-action="ask-reset">${icon('left')} Настройки теста</button><button class="button quiet" data-action="ask-finish">Завершить тест</button></div>
     <div class="exam-grid">
@@ -164,7 +169,7 @@ function renderQuiz(focus = false) {
           ${entry.options.map((key, i) => {
             const selected = key === entry.answer;
             const status = entry.checked && (key === question.key ? 'correct' : selected ? 'wrong' : '');
-            return `<button class="answer${status ? ` answer-${status}` : ''}" data-answer="${key}" aria-pressed="${selected}" ${entry.checked ? 'disabled' : ''}><span class="answer-letter" aria-hidden="true">${letters[i]}</span><span>${escapeHTML(question.options.find(option => option.key === key).text)}${status ? `<small class="answer-status">${status === 'correct' ? 'Ответ по ключу' : 'Ваш выбор'}</small>` : ''}</span><span class="answer-mark">${icon(status === 'wrong' ? 'close' : 'check')}</span></button>`;
+            return `<button class="answer${status ? ` answer-${status}` : ''}" data-answer="${key}" aria-pressed="${selected}" ${entry.checked ? 'disabled' : ''}><span class="answer-letter" aria-hidden="true">${letters[i]}</span><span>${escapeHTML(question.options.find(option => option.key === key).text)}${status ? `<small class="answer-status">${status === 'correct' ? 'Верный ответ' : 'Ваш выбор'}</small>` : ''}</span><span class="answer-mark">${icon(status === 'wrong' ? 'close' : 'check')}</span></button>`;
           }).join('')}
         </div>
         ${entry.checked ? renderFeedback(entry, question) : ''}
@@ -174,11 +179,30 @@ function renderQuiz(focus = false) {
       <aside class="panel progress-panel" aria-label="Прогресс теста">
         <div class="progress-head"><strong>Прогресс</strong><span id="answered-count">${answered} / ${entries.length}</span></div>
         <progress id="quiz-progress" value="${answered}" max="${entries.length}" aria-label="Дано ответов"></progress>
-        <details class="question-jump"><summary>Все вопросы ${icon('down')}</summary>
-          <div class="question-grid">${entries.map((item, i) => `<button aria-label="Вопрос ${i + 1}${item.answer ? ', есть ответ' : ''}" ${i === index ? 'aria-current="step"' : ''} class="${item.answer ? 'answered' : ''}" data-question="${i}">${i + 1}</button>`).join('')}</div>
+        <details class="question-jump" ${expanded ? 'open' : ''}><summary>Все вопросы ${icon('down')}</summary>
+          <div class="question-legend"><span class="correct">${icon('check')} Верно</span><span class="wrong">${icon('close')} Ошибка</span></div>
+          <div class="question-grid">${entries.map((item, i) => {
+            const status = questionJumpStatus(item);
+            return `<button aria-label="${questionJumpLabel(i, status)}" ${i === index ? 'aria-current="step"' : ''} data-status="${status}" data-question="${i}">${i + 1}${status === 'correct' || status === 'wrong' ? icon(status === 'correct' ? 'check' : 'close') : ''}</button>`;
+          }).join('')}</div>
         </details>
       </aside>
     </div>`, { focus });
+  if (expanded) {
+    const grid = main.querySelector('.question-grid');
+    grid.scrollTop = scroll;
+    const bounds = grid.getBoundingClientRect();
+    const current = grid.querySelector('[aria-current]').getBoundingClientRect();
+    if (current.top < bounds.top) grid.scrollTop += current.top - bounds.top;
+    if (current.bottom > bounds.bottom) grid.scrollTop += current.bottom - bounds.bottom;
+  }
+}
+function questionJumpStatus(entry) {
+  return entry.checked ? answerStatus(entry) : entry.answer === null ? 'unanswered' : 'pending';
+}
+function questionJumpLabel(index, status) {
+  const label = { ...reviewLabels, unanswered: 'Ещё без ответа', pending: 'Ответ выбран, проверка впереди' };
+  return `Вопрос ${index + 1}. ${label[status]}`;
 }
 function renderFeedback(entry, question) {
   const status = answerStatus(entry);
@@ -193,9 +217,7 @@ function nextQuestion() {
   }
   entry.checked = true;
   save();
-  const expanded = main.querySelector('.question-jump').open;
   renderQuiz();
-  main.querySelector('.question-jump').open = expanded;
   const feedback = document.querySelector('#quiz-feedback');
   feedback.focus({ preventScroll: true });
   feedback.scrollIntoView({ block: 'nearest' });
@@ -210,23 +232,22 @@ function selectAnswer(key) {
   document.querySelector('#answered-count').textContent = `${answered} / ${entries.length}`;
   document.querySelector('#quiz-progress').value = answered;
   const questionButton = main.querySelector(`[data-question="${index}"]`);
-  questionButton.classList.toggle('answered', entry.answer !== null);
-  questionButton.setAttribute('aria-label', `Вопрос ${index + 1}${entry.answer ? ', есть ответ' : ''}`);
+  const status = questionJumpStatus(entry);
+  questionButton.dataset.status = status;
+  questionButton.setAttribute('aria-label', questionJumpLabel(index, status));
   save();
 }
 function moveQuestion(index) {
   const attempt = state.attempt;
   if (index < 0 || index >= attempt.entries.length || index === attempt.index) return;
-  const expanded = main.querySelector('.question-jump').open;
   attempt.index = index;
   save();
   renderQuiz(true);
-  main.querySelector('.question-jump').open = expanded;
   goTop();
 }
 function evaluation() {
   const entries = state.attempt.entries;
-  const correct = entries.filter(({ id, answer }) => questions.get(id).key === answer).length;
+  const correct = entries.filter(entry => answerStatus(entry) === 'correct').length;
   const total = entries.length;
   const score = Math.floor((correct * 100) / total);
   return { correct, total, score, passed: correct * 100 >= passMark * total };
@@ -262,9 +283,12 @@ function answerStatus(entry) {
 }
 function renderExplanation(question) {
   const text = answerExplanations[question.id];
-  const reference = explanationReferences[question.id];
-  const source = reference ? ` <a href="${reference[0]}" target="_blank" rel="noopener">${escapeHTML(reference[1])}</a>` : '';
-  return `<div class="answer-explanation"><p>${escapeHTML(text)}</p>${question.note ? `<p class="muted">${escapeHTML(question.note)}</p>` : ''}${source}</div>`;
+  return `<div class="answer-explanation"><p>${escapeHTML(text)}</p>${question.note ? `<p class="muted">${escapeHTML(question.note)}</p>` : ''}${sourceLink(explanationReferences[question.id])}</div>`;
+}
+function sourceLink(reference) {
+  if (!reference) return '';
+  const [url, label] = reference;
+  return `<a href="${escapeHTML(url)}" target="_blank" rel="noopener">${escapeHTML(label)}</a>`;
 }
 function renderReview(focus = false) {
   const { correct, total, score } = evaluation();
@@ -272,7 +296,7 @@ function renderReview(focus = false) {
   const counts = { all: total, correct, wrong: total - correct - skipped, skipped };
   setView(`<section class="result-review" aria-labelledby="review-title">
     <a class="text-button back" href="#tests">${icon('left')} К результату</a>
-    <div class="section-intro"><h1 id="review-title" data-focus tabindex="-1">Разбор ответов</h1><p>${score}/100 баллов. Верных ответов ${correct} из ${total}. Откройте вопрос, чтобы увидеть ключ и объяснение.</p></div>
+    <div class="section-intro"><h1 id="review-title" data-focus tabindex="-1">Разбор ответов</h1><p>${score}/100 баллов. Верных ответов ${correct} из ${total}. Откройте вопрос, чтобы увидеть верный ответ и объяснение.</p>${state.attempt.revision !== bankRevision ? '<p>Эта попытка начата до обновления. В разборе показаны актуальные формулировки и ключи.</p>' : ''}</div>
     <div class="filters review-filters" aria-label="Показывать ответы">${Object.entries(reviewFilters).map(([value, label]) => `<button class="chip" data-review="${value}" aria-pressed="${state.review === value}">${label} <b>${counts[value]}</b></button>`).join('')}</div>
     <div id="review-list"></div>
     </section>`, { focus });
@@ -286,7 +310,7 @@ function refreshReview() {
     const answer = question.options.find(option => option.key === entry.answer)?.text;
     const key = question.options.find(option => option.key === question.key).text;
     return `<details class="review-item"><summary><span class="review-mark ${status}">${icon(status === 'correct' ? 'check' : status === 'wrong' ? 'close' : 'tests')}</span><span class="review-question"><span class="review-verdict ${status}">${reviewLabels[status]}</span><span><b>${i + 1}.</b> ${escapeHTML(question.prompt)}</span>${answer ? `<small><strong>Ваш ответ</strong> ${escapeHTML(answer)}</small>` : ''}</span>${icon('down')}</summary>
-      <div class="review-detail"><p><strong>Ответ по ключу</strong> ${escapeHTML(key)}</p>${renderExplanation(question)}</div></details>`;
+      <div class="review-detail"><p><strong>Верный ответ</strong> ${escapeHTML(key)}</p>${renderExplanation(question)}</div></details>`;
   }).join('');
   document.querySelector('#review-list').innerHTML = rows || '<p class="empty">В этой категории нет вопросов.</p>';
 }
@@ -316,7 +340,7 @@ function renderCase(item, focus = false) {
     <div class="panel case-story"><h2>Условие</h2>${item.condition.map(p => `<p>${escapeHTML(p)}</p>`).join('')}
       <h2>Вопросы к задаче</h2><ol>${item.prompts.map(p => `<li>${escapeHTML(p)}</li>`).join('')}</ol>
     </div>
-    <details class="panel solution"><summary>${icon('eye')}<span class="closed-label">Открыть решение</span><span class="open-label">Скрыть решение</span>${icon('down')}</summary><div class="solution-copy">${item.solution.map(p => `<p>${escapeHTML(p)}</p>`).join('')}</div></details>
+    <details class="panel solution"><summary>${icon('eye')}<span class="closed-label">Открыть решение</span><span class="open-label">Скрыть решение</span>${icon('down')}</summary><div class="solution-copy">${item.solution.map(p => `<p>${escapeHTML(p)}</p>`).join('')}${sourceLink(item.reference)}</div></details>
     <a class="button quiet next-card-link" href="#cards/${item.id}">${icon('cards')} К карточке механизма ${icon('right')}</a>
     </article>`, { focus });
 }
@@ -424,7 +448,7 @@ const actions = {
   'review-answers': () => { modal.close(); location.hash = '#tests/review'; },
   next: nextQuestion,
   previous: () => moveQuestion(state.attempt.index - 1),
-  'retry-mistakes': () => startAttempt(state.attempt.entries.filter(entry => entry.answer !== questions.get(entry.id).key).map(entry => entry.id)),
+  'retry-mistakes': () => startAttempt(state.attempt.entries.filter(entry => answerStatus(entry) !== 'correct').map(entry => entry.id)),
   reveal: () => {
     state.revealed = true;
     renderCard(false, false);
