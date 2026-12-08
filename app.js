@@ -3,7 +3,7 @@
 const main = document.querySelector('#content');
 const modal = document.querySelector('#modal');
 const passMark = 70;
-const bankRevision = 3;
+const bankRevision = 4;
 const quizletSource = ['https://quizlet.com/ru/753389509/пвб-иммунодефициты-и-опухоли-flash-cards/', 'Quizlet'];
 const questions = new Map(bank.questions.map(question => [question.id, question]));
 const cases = new Map(bank.cases.map(item => [item.id, item]));
@@ -11,9 +11,11 @@ const sessionSizes = [10, 30, questions.size];
 const storageKey = 'patfiz-lab-v1';
 let cache;
 try { cache = JSON.parse(localStorage.getItem(storageKey)); } catch { cache = null; }
+const savedSize = cache?.settings?.size;
+const restoredSize = Number.isInteger(savedSize) ? Math.min(savedSize, questions.size) : null;
 const state = {
-  settings: { size: validSessionSize(cache?.settings?.size) ? cache.settings.size : sessionSizes[0] },
-  attempt: cache?.attempt ?? null,
+  settings: { size: validSessionSize(restoredSize) ? restoredSize : sessionSizes[0] },
+  attempt: restoreAttempt(cache?.attempt),
   best: cache?.best ?? null,
   learned: new Set(cache?.learned ?? []),
   review: 'all',
@@ -22,6 +24,30 @@ const state = {
   deck: [],
   revealed: false,
 };
+
+function restoreAttempt(attempt) {
+  if (!attempt) return null;
+  if (!attempt.entries.some(entry => entry.id === 27) && !attempt.original?.some(entry => entry.id === 27)) return attempt;
+
+  // Both ATM questions used the same answer letters. Keep one item in saved attempts,
+  // preferring an answer explicitly given to the retained question.
+  const retainedId = id => id === 27 ? 67 : id;
+  function mergeEntries(entries) {
+    const merged = new Map();
+    for (const entry of entries) {
+      const id = retainedId(entry.id);
+      const previous = merged.get(id);
+      if (!previous || (entry.answer != null && (previous.answer == null || entry.id === 67))) {
+        merged.set(id, { ...entry, id });
+      }
+    }
+    return [...merged.values()];
+  }
+  const entries = mergeEntries(attempt.entries);
+  const currentId = retainedId(attempt.entries[attempt.index].id);
+  const index = entries.findIndex(entry => entry.id === currentId);
+  return { ...attempt, entries, index, original: attempt.original ? mergeEntries(attempt.original) : attempt.original };
+}
 
 const iconPaths = {
   tests: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 9h6m-6 4h6m-6 4h3"/>',
@@ -116,7 +142,7 @@ function renderHome(focus = false) {
     </section>
     <div class="home-grid">
       <section class="panel setup" aria-labelledby="setup-title">
-        <div class="panel-title"><span class="tile">${icon('sliders')}</span><div><h2 id="setup-title">Настройте тест</h2><p>Вопросы и ключи из ${sourceLink(quizletSource)} и PDF «3 Патфиз»</p></div></div>
+        <div class="panel-title"><span class="tile">${icon('sliders')}</span><div><h2 id="setup-title">Настройте тест</h2><p>Вопросы из ${sourceLink(quizletSource)} и PDF «3 Патфиз»</p></div></div>
         <form id="settings">
           <fieldset class="size-set"><legend>Количество вопросов</legend><div class="segment">
             ${sessionSizes.map(count => `<label><input type="radio" name="size" value="${count}" ${size === count ? 'checked' : ''}><span>${count === questions.size ? `Весь банк <b>${count}</b>` : count}</span></label>`).join('')}
@@ -171,7 +197,7 @@ function renderQuiz(focus = false) {
     <div class="exam-grid">
       <section class="panel exam-panel" aria-labelledby="question-title">
         <div class="exam-meta"><span class="muted">Вопрос</span><b class="counter">${position(index + 1, entries.length)}</b></div>
-        ${state.attempt.revision !== bankRevision ? '<p class="revision-note">Банк обновлён. Ранее выбранные ответы могли относиться к прежним формулировкам.</p>' : ''}
+        ${state.attempt.revision !== bankRevision ? '<p class="revision-note">Банк обновлён. Ответы проверяются по актуальным ключам.</p>' : ''}
         <h1 id="question-title" class="question-title" data-focus tabindex="-1">${escapeHTML(question.prompt)}</h1>
         <div class="answer-list" aria-label="Варианты ответа">
           ${entry.options.map(key => {
@@ -281,6 +307,7 @@ function renderResult(focus = false) {
       <div class="result-copy"><div class="result-status">${icon(passed ? 'check' : 'close')} ${passed ? 'Порог достигнут' : 'Ниже проходного'}</div>
         <h1 id="result-title" data-focus tabindex="-1">${passed ? 'Тест сдан' : 'Тест не сдан'}</h1>
         <p>${correct} из ${total} ответов верны. Для зачёта нужно не менее ${minimum}.</p>
+        ${state.attempt.revision !== bankRevision ? '<p class="revision-note">Результат рассчитан по актуальным ключам.</p>' : ''}
         <div class="result-actions">
           <a class="button primary" href="#tests/review">${icon('tests')} Посмотреть ответы</a>
           <button class="button quiet" data-action="retry-mistakes" ${hasMistakes ? '' : 'disabled aria-describedby="no-mistakes"'}>${icon('repeat')} Повторить ошибки</button>
@@ -328,9 +355,9 @@ function refreshReview() {
     const status = answerStatus(entry);
     if (state.review !== 'all' && state.review !== status) return '';
     const answer = question.options.find(option => option.key === entry.answer)?.text;
-    const key = question.options.find(option => option.key === question.key).text;
+    const key = question.options.find(option => option.key === question.key);
     return `<details class="review-item"><summary><span class="review-mark ${status}">${icon(status === 'correct' ? 'check' : status === 'wrong' ? 'close' : 'tests')}</span><span class="review-question"><span class="review-verdict ${status}">${reviewLabels[status]}</span><span><b>${i + 1}.</b> ${escapeHTML(question.prompt)}</span>${answer ? `<small><strong>Ваш ответ</strong> ${escapeHTML(answer)}</small>` : ''}</span>${icon('down')}</summary>
-      <div class="review-detail"><p><strong>Ответ по ключу ${question.source === 'pdf' ? 'PDF' : 'Quizlet'} (${escapeHTML(question.sourceKey)})</strong> ${escapeHTML(key)}</p>${renderExplanation(question)}</div></details>`;
+      <div class="review-detail"><p><strong>Ответ по ключу ${escapeHTML(key.label)}</strong> ${escapeHTML(key.text)}</p>${renderExplanation(question)}</div></details>`;
   }).join('');
   document.querySelector('#review-list').innerHTML = rows || '<p class="empty">В этой категории нет вопросов.</p>';
 }
