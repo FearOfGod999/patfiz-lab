@@ -2,9 +2,9 @@
 
 const main = document.querySelector('#content');
 const modal = document.querySelector('#modal');
-const letters = 'АБВГДЕ';
 const passMark = 70;
-const bankRevision = 2;
+const bankRevision = 3;
+const quizletSource = ['https://quizlet.com/ru/753389509/пвб-иммунодефициты-и-опухоли-flash-cards/', 'Quizlet'];
 const questions = new Map(bank.questions.map(question => [question.id, question]));
 const cases = new Map(bank.cases.map(item => [item.id, item]));
 const sessionSizes = [10, 30, questions.size];
@@ -116,7 +116,7 @@ function renderHome(focus = false) {
     </section>
     <div class="home-grid">
       <section class="panel setup" aria-labelledby="setup-title">
-        <div class="panel-title"><span class="tile">${icon('sliders')}</span><div><h2 id="setup-title">Настройте тест</h2><p>Выберите, сколько вопросов пройти.</p></div></div>
+        <div class="panel-title"><span class="tile">${icon('sliders')}</span><div><h2 id="setup-title">Настройте тест</h2><p>Вопросы и ключи из ${sourceLink(quizletSource)}</p></div></div>
         <form id="settings">
           <fieldset class="size-set"><legend>Количество вопросов</legend><div class="segment">
             ${sessionSizes.map(count => `<label><input type="radio" name="size" value="${count}" ${size === count ? 'checked' : ''}><span>${count === questions.size ? `Весь банк <b>${count}</b>` : count}</span></label>`).join('')}
@@ -171,12 +171,14 @@ function renderQuiz(focus = false) {
     <div class="exam-grid">
       <section class="panel exam-panel" aria-labelledby="question-title">
         <div class="exam-meta"><span class="muted">Вопрос</span><b class="counter">${position(index + 1, entries.length)}</b></div>
+        ${state.attempt.revision !== bankRevision ? '<p class="revision-note">Банк обновлён. Ранее выбранные ответы могли относиться к прежним формулировкам.</p>' : ''}
         <h1 id="question-title" class="question-title" data-focus tabindex="-1">${escapeHTML(question.prompt)}</h1>
         <div class="answer-list" aria-label="Варианты ответа">
-          ${entry.options.map((key, i) => {
+          ${entry.options.map(key => {
+            const option = question.options.find(item => item.key === key);
             const selected = key === entry.answer;
             const status = entry.checked && (key === question.key ? 'correct' : selected ? 'wrong' : '');
-            return `<button class="answer${status ? ` answer-${status}` : ''}" data-answer="${key}" aria-pressed="${selected}" ${entry.checked ? 'disabled' : ''}><span class="answer-letter" aria-hidden="true">${letters[i]}</span><span>${escapeHTML(question.options.find(option => option.key === key).text)}${status ? `<small class="answer-status">${status === 'correct' ? 'Верный ответ' : 'Ваш выбор'}</small>` : ''}</span><span class="answer-mark">${icon(status === 'wrong' ? 'close' : 'check')}</span></button>`;
+            return `<button class="answer${status ? ` answer-${status}` : ''}" data-answer="${key}" aria-pressed="${selected}" ${entry.checked ? 'disabled' : ''}><span class="answer-letter">${escapeHTML(option.label)}</span><span>${escapeHTML(option.text)}${status ? `<small class="answer-status">${status === 'correct' ? 'Ответ по ключу' : 'Ваш выбор'}</small>` : ''}</span><span class="answer-mark">${icon(status === 'wrong' ? 'close' : 'check')}</span></button>`;
           }).join('')}
         </div>
         ${entry.checked ? renderFeedback(entry, question) : ''}
@@ -300,7 +302,8 @@ function mistakeIds() {
 }
 function renderExplanation(question) {
   const text = answerExplanations[question.id];
-  return `<div class="answer-explanation"><p>${escapeHTML(text)}</p>${question.note ? `<p class="muted">${escapeHTML(question.note)}</p>` : ''}${sourceLink(explanationReferences[question.id])}</div>`;
+  const note = sourceNotes[question.id];
+  return `<div class="answer-explanation">${note ? `<p class="source-note"><strong>Примечание к ключу</strong> ${escapeHTML(note)}</p>` : ''}<p>${escapeHTML(text)}</p>${sourceLink(explanationReferences[question.id])}</div>`;
 }
 function sourceLink(reference) {
   if (!reference) return '';
@@ -313,7 +316,7 @@ function renderReview(focus = false) {
   const counts = { all: total, correct, wrong: total - correct - skipped, skipped };
   setView(`<section class="result-review" aria-labelledby="review-title">
     <a class="text-button back" href="#tests">${icon('left')} К результату</a>
-    <div class="section-intro"><h1 id="review-title" data-focus tabindex="-1">Разбор ответов</h1><p>${score}/100 баллов. Верных ответов ${correct} из ${total}. Откройте вопрос, чтобы увидеть верный ответ и объяснение.</p>${state.attempt.revision !== bankRevision ? '<p>Эта попытка начата до обновления. В разборе показаны актуальные формулировки и ключи.</p>' : ''}</div>
+    <div class="section-intro"><h1 id="review-title" data-focus tabindex="-1">Разбор ответов</h1><p>${score}/100 баллов. По ключу Quizlet засчитано ${correct} из ${total}. Откройте вопрос, чтобы увидеть ответ и объяснение.</p>${state.attempt.revision !== bankRevision ? '<p>Эта попытка начата до обновления. В разборе показаны актуальные формулировки и ключи.</p>' : ''}</div>
     <div class="filters review-filters" aria-label="Показывать ответы">${Object.entries(reviewFilters).map(([value, label]) => `<button class="chip" data-review="${value}" aria-pressed="${state.review === value}">${label} <b>${counts[value]}</b></button>`).join('')}</div>
     <div id="review-list"></div>
     </section>`, { focus });
@@ -327,7 +330,7 @@ function refreshReview() {
     const answer = question.options.find(option => option.key === entry.answer)?.text;
     const key = question.options.find(option => option.key === question.key).text;
     return `<details class="review-item"><summary><span class="review-mark ${status}">${icon(status === 'correct' ? 'check' : status === 'wrong' ? 'close' : 'tests')}</span><span class="review-question"><span class="review-verdict ${status}">${reviewLabels[status]}</span><span><b>${i + 1}.</b> ${escapeHTML(question.prompt)}</span>${answer ? `<small><strong>Ваш ответ</strong> ${escapeHTML(answer)}</small>` : ''}</span>${icon('down')}</summary>
-      <div class="review-detail"><p><strong>Верный ответ</strong> ${escapeHTML(key)}</p>${renderExplanation(question)}</div></details>`;
+      <div class="review-detail"><p><strong>Ответ по ключу Quizlet (${escapeHTML(question.sourceKey)})</strong> ${escapeHTML(key)}</p>${renderExplanation(question)}</div></details>`;
   }).join('');
   document.querySelector('#review-list').innerHTML = rows || '<p class="empty">В этой категории нет вопросов.</p>';
 }

@@ -90,6 +90,7 @@ main:focus, [tabindex="-1"]:focus { outline: none; }
 .setup { padding: 24px 27px 26px; }
 .panel-title { display: flex; align-items: center; gap: 13px; margin-bottom: 23px; }
 .panel-title p { margin-top: 4px; color: var(--muted); font-size: 13px; }
+.panel-title a { color: var(--accent); text-decoration: underline; text-underline-offset: .2em; }
 .tile { flex: 0 0 auto; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; color: var(--accent); background: #1a3130; }
 .tile.violet { color: var(--violet); background: #29263d; }
 .tile.amber { color: var(--amber); background: #352e25; }
@@ -167,6 +168,9 @@ main:focus, [tabindex="-1"]:focus { outline: none; }
 .wrong .feedback-title, .review-verdict.wrong { color: var(--red); }
 .answer-explanation { color: #c5d3d5; margin-top: 7px; overflow-wrap: anywhere; }
 .answer-explanation p + p { margin-top: 7px; }
+.answer-explanation .source-note { color: var(--amber); }
+.source-note strong { margin-inline-end: 4px; }
+.revision-note { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
 .answer-explanation a, .solution-copy a { display: inline-block; margin-top: 6px; color: var(--accent); font-size: 13px; text-decoration: underline; text-underline-offset: .2em; }
 .exam-controls { margin-top: 24px; display: flex; justify-content: space-between; gap: 10px; }
 .progress-panel { padding: 20px; }
