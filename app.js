@@ -116,7 +116,7 @@ function renderHome(focus = false) {
     </section>
     <div class="home-grid">
       <section class="panel setup" aria-labelledby="setup-title">
-        <div class="panel-title"><span class="tile">${icon('sliders')}</span><div><h2 id="setup-title">Настройте тест</h2><p>Вопросы и ключи из ${sourceLink(quizletSource)}</p></div></div>
+        <div class="panel-title"><span class="tile">${icon('sliders')}</span><div><h2 id="setup-title">Настройте тест</h2><p>Вопросы и ключи из ${sourceLink(quizletSource)} и PDF «3 Патфиз»</p></div></div>
         <form id="settings">
           <fieldset class="size-set"><legend>Количество вопросов</legend><div class="segment">
             ${sessionSizes.map(count => `<label><input type="radio" name="size" value="${count}" ${size === count ? 'checked' : ''}><span>${count === questions.size ? `Весь банк <b>${count}</b>` : count}</span></label>`).join('')}
@@ -316,7 +316,7 @@ function renderReview(focus = false) {
   const counts = { all: total, correct, wrong: total - correct - skipped, skipped };
   setView(`<section class="result-review" aria-labelledby="review-title">
     <a class="text-button back" href="#tests">${icon('left')} К результату</a>
-    <div class="section-intro"><h1 id="review-title" data-focus tabindex="-1">Разбор ответов</h1><p>${score}/100 баллов. По ключу Quizlet засчитано ${correct} из ${total}. Откройте вопрос, чтобы увидеть ответ и объяснение.</p>${state.attempt.revision !== bankRevision ? '<p>Эта попытка начата до обновления. В разборе показаны актуальные формулировки и ключи.</p>' : ''}</div>
+    <div class="section-intro"><h1 id="review-title" data-focus tabindex="-1">Разбор ответов</h1><p>${score}/100 баллов. Верных ответов ${correct} из ${total}. Откройте вопрос, чтобы увидеть ответ и объяснение.</p>${state.attempt.revision !== bankRevision ? '<p>Эта попытка начата до обновления. В разборе показаны актуальные формулировки и ключи.</p>' : ''}</div>
     <div class="filters review-filters" aria-label="Показывать ответы">${Object.entries(reviewFilters).map(([value, label]) => `<button class="chip" data-review="${value}" aria-pressed="${state.review === value}">${label} <b>${counts[value]}</b></button>`).join('')}</div>
     <div id="review-list"></div>
     </section>`, { focus });
@@ -330,7 +330,7 @@ function refreshReview() {
     const answer = question.options.find(option => option.key === entry.answer)?.text;
     const key = question.options.find(option => option.key === question.key).text;
     return `<details class="review-item"><summary><span class="review-mark ${status}">${icon(status === 'correct' ? 'check' : status === 'wrong' ? 'close' : 'tests')}</span><span class="review-question"><span class="review-verdict ${status}">${reviewLabels[status]}</span><span><b>${i + 1}.</b> ${escapeHTML(question.prompt)}</span>${answer ? `<small><strong>Ваш ответ</strong> ${escapeHTML(answer)}</small>` : ''}</span>${icon('down')}</summary>
-      <div class="review-detail"><p><strong>Ответ по ключу Quizlet (${escapeHTML(question.sourceKey)})</strong> ${escapeHTML(key)}</p>${renderExplanation(question)}</div></details>`;
+      <div class="review-detail"><p><strong>Ответ по ключу ${question.source === 'pdf' ? 'PDF' : 'Quizlet'} (${escapeHTML(question.sourceKey)})</strong> ${escapeHTML(key)}</p>${renderExplanation(question)}</div></details>`;
   }).join('');
   document.querySelector('#review-list').innerHTML = rows || '<p class="empty">В этой категории нет вопросов.</p>';
 }
