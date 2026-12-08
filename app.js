@@ -7,12 +7,12 @@ const passMark = 70;
 const bankRevision = 2;
 const questions = new Map(bank.questions.map(question => [question.id, question]));
 const cases = new Map(bank.cases.map(item => [item.id, item]));
-const sessionSizes = [15, 30, questions.size];
+const sessionSizes = [10, 30, questions.size];
 const storageKey = 'patfiz-lab-v1';
 let cache;
 try { cache = JSON.parse(localStorage.getItem(storageKey)); } catch { cache = null; }
 const state = {
-  settings: { size: 15, shuffleQuestions: true, shuffleAnswers: true, ...cache?.settings },
+  settings: { size: validSessionSize(cache?.settings?.size) ? cache.settings.size : sessionSizes[0] },
   attempt: cache?.attempt ?? null,
   best: cache?.best ?? null,
   learned: new Set(cache?.learned ?? []),
@@ -96,11 +96,12 @@ function updateView(focus = false) {
   if (state.attempt) return renderQuiz(focus);
   return renderHome(focus);
 }
-function toggle(name, title, caption) {
-  return `<label class="switch-row"><span><strong>${title}</strong><small>${caption}</small></span>
-    <input type="checkbox" name="${name}" role="switch" ${state.settings[name] ? 'checked' : ''}><span class="switch" aria-hidden="true"></span></label>`;
+function validSessionSize(size) {
+  return Number.isInteger(size) && size >= 1 && size <= questions.size;
 }
 function renderHome(focus = false) {
+  const { size } = state.settings;
+  const custom = !sessionSizes.includes(size);
   setView(`
     <section class="hero" aria-labelledby="page-title">
       <div class="hero-image" aria-hidden="true"></div><div class="hero-frame" aria-hidden="true"></div>
@@ -115,12 +116,17 @@ function renderHome(focus = false) {
     </section>
     <div class="home-grid">
       <section class="panel setup" aria-labelledby="setup-title">
-        <div class="panel-title"><span class="tile">${icon('sliders')}</span><div><h2 id="setup-title">Настройте тест</h2><p>Выберите объём и порядок вопросов.</p></div></div>
+        <div class="panel-title"><span class="tile">${icon('sliders')}</span><div><h2 id="setup-title">Настройте тест</h2><p>Выберите, сколько вопросов пройти.</p></div></div>
         <form id="settings">
           <fieldset class="size-set"><legend>Количество вопросов</legend><div class="segment">
-            ${sessionSizes.map(size => `<label><input type="radio" name="size" value="${size}" ${state.settings.size === size ? 'checked' : ''}><span>${size === questions.size ? `Весь банк <b>${size}</b>` : size}</span></label>`).join('')}
+            ${sessionSizes.map(count => `<label><input type="radio" name="size" value="${count}" ${size === count ? 'checked' : ''}><span>${count === questions.size ? `Весь банк <b>${count}</b>` : count}</span></label>`).join('')}
+            <label><input type="radio" name="size" value="custom" ${custom ? 'checked' : ''}><span>Своё</span></label>
+          </div>
+          <div class="custom-size" ${custom ? '' : 'hidden'}>
+            <label for="custom-size">Своё количество</label>
+            <div class="custom-size-field"><input type="number" id="custom-size" name="customSize" inputmode="numeric" min="1" max="${questions.size}" step="1" required aria-describedby="size-range" ${custom ? `value="${size}"` : 'disabled'}><span id="size-range">От 1 до ${questions.size}</span></div>
           </div></fieldset>
-          <div class="switches">${toggle('shuffleQuestions', 'Перемешать вопросы', 'Случайная выборка из всего банка')}${toggle('shuffleAnswers', 'Перемешать ответы', 'Новый порядок вариантов в каждом вопросе')}</div>
+          <p class="shuffle-note">${icon('shuffle')} Вопросы и варианты ответов перемешиваются при каждом запуске.</p>
           <div class="setup-footer"><button type="submit" class="button primary">Начать тест ${icon('right')}</button>${state.best == null ? '' : `<span class="muted best">Лучший балл <strong>${state.best}/100</strong></span>`}</div>
         </form>
       </section>
@@ -131,21 +137,16 @@ function renderHome(focus = false) {
       </aside>
     </div>`, { focus });
 }
-function startAttempt(ids = null) {
-  const { size, shuffleQuestions, shuffleAnswers } = state.settings;
+function startAttempt({ ids = null, retry = false, original = null } = {}) {
   const pool = ids ?? [...questions.keys()];
-  const order = shuffleQuestions ? shuffled(pool) : pool;
-  const selected = order.slice(0, ids ? pool.length : size);
-  const entries = selected.map(id => {
-    const keys = questions.get(id).options.map(option => option.key);
-    return { id, options: shuffleAnswers ? shuffled(keys) : keys };
-  });
-  const original = ids ? state.attempt.original ?? state.attempt.entries.map(({ id, options }) => ({ id, options })) : null;
-  beginAttempt(entries, { retry: ids !== null, original });
-}
-function beginAttempt(entries, { retry = false, original = null } = {}) {
+  const order = shuffled(pool);
+  const selected = ids ? order : order.slice(0, state.settings.size);
   state.attempt = {
-    entries: entries.map(({ id, options }) => ({ id, options, answer: null })),
+    entries: selected.map(id => ({
+      id,
+      options: shuffled(questions.get(id).options.map(option => option.key)),
+      answer: null,
+    })),
     index: 0,
     revision: bankRevision,
     retry,
@@ -466,12 +467,14 @@ const actions = {
   previous: () => moveQuestion(state.attempt.index - 1),
   'retry-mistakes': () => {
     const ids = mistakeIds();
-    if (ids.length) startAttempt(ids);
+    if (!ids.length) return;
+    const original = state.attempt.original ?? state.attempt.entries.map(({ id }) => ({ id }));
+    startAttempt({ ids, retry: true, original });
   },
   'restart-attempt': () => {
     const { entries, original, retry } = state.attempt;
-    if (original) beginAttempt(original);
-    else beginAttempt(entries, { retry });
+    const ids = (original ?? entries).map(({ id }) => id);
+    startAttempt({ ids, retry: !original && retry });
   },
   reveal: () => {
     state.revealed = true;
@@ -523,12 +526,24 @@ document.addEventListener('click', event => {
 main.addEventListener('submit', event => {
   if (event.target.id !== 'settings') return;
   event.preventDefault();
+  const size = readSessionSize(event.target);
+  if (!validSessionSize(size)) return;
+  state.settings.size = size;
   startAttempt();
 });
+function readSessionSize(form) {
+  const { size, customSize } = form.elements;
+  return size.value === 'custom' ? customSize.valueAsNumber : Number(size.value);
+}
 main.addEventListener('change', event => {
-  if (!event.target.closest('#settings')) return;
-  const { name, value, checked } = event.target;
-  state.settings[name] = name === 'size' ? Number(value) : checked;
+  const form = event.target.closest('#settings');
+  if (!form) return;
+  const custom = form.elements.size.value === 'custom';
+  form.querySelector('.custom-size').hidden = !custom;
+  form.elements.customSize.disabled = !custom;
+  const size = readSessionSize(form);
+  if (!validSessionSize(size)) return;
+  state.settings.size = size;
   save();
 });
 main.addEventListener('input', event => {
